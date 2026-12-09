@@ -70,3 +70,9 @@ matched to the wrong futures. Fixed by matching on the returned index.)*
 > and warn when the 7-day error is more than twice the validation error. Add a demo that makes up a few weeks of
 > sales where a new highway exit opens halfway, so we can see the alarm. Show me how to schedule it with Windows
 > Task Scheduler.
+
+## Human check: Gemini
+
+> The newest Gemini model times out on the free tier, and its answer mixed up the numbers ("snow with the road
+> open, 225 bowls"; that is the no-snow number). Use a faster model, add a timeout and one retry, and give Gemini
+> the facts as plain sentences with the reason for each number, so it cannot mix them up.

@@ -10,20 +10,24 @@ import os
 from dotenv import load_dotenv
 
 load_dotenv()
-DEFAULT_MODEL = "gemini-flash-latest"
+DEFAULT_MODEL = "gemini-flash-lite-latest"    # fast; bigger models also work but can be slow
 
 
 def facts(sim, decision):
     k = sim["by_kind"]
+    why = {"No snow": "a normal day", "Snow, road open": "fewer people drive in the snow",
+           "Snow, road closed": "stranded drivers stop to eat"}
     lines = [
-        f"Tomorrow: {sim['date']}. Chance of snow after tonight's news: {sim['p_snow']:.0%}.",
-        f"1,000 simulated tomorrows: P10 {sim['p10']}, P50 {sim['p50']}, P90 {sim['p90']} bowls.",
-        *(f"{name}: {v['share']:.0%} of futures, about {v['mean']} bowls." for name, v in k.items()),
-        f"Recommended prep: {decision['prep']} bowls (expected profit ${decision['expected_profit']:,}, "
-        f"sold out in {decision['sold_out_chance']:.0%} of futures, about {decision['leftover']} left over on average).",
-        f"Prepping only the middle value ({decision['if_prep_median']['prep']}) would earn "
-        f"${decision['if_prep_median']['expected_profit']:,} on average.",
-        "Prep list: " + ", ".join(f"{n} {a}" for n, a in decision["actions"].items()) + ".",
+        f"Tomorrow is {sim['date']}. Tonight's news gives a {sim['p_snow']:.0%} chance of snow.",
+        f"Most likely sales: about {sim['p50']} bowls. A slow day: {sim['p10']}. A busy day: {sim['p90']}.",
+        *(f"If {name.lower()} ({v['share']:.0%} chance): about {v['mean']} bowls, because {why[name]}."
+          for name, v in k.items()),
+        f"Recommended prep: {decision['prep']} bowls. Average profit ${decision['expected_profit']:,}; "
+        f"runs out on {decision['sold_out_chance']:.0%} of days like this.",
+        f"Preparing only the most likely number ({decision['if_prep_median']['prep']}) would earn "
+        f"${decision['if_prep_median']['expected_profit']:,} on average, because running out loses a $9 sale "
+        f"while a leftover bowl wastes only $3.",
+        f"Cooks on shift: {decision['actions']['Cooks on shift']}.",
     ]
     return "\n".join(lines)
 
@@ -36,7 +40,9 @@ def template(sim, decision):
 
 
 PROMPT = """You help the owner of a ramen shop at a highway rest stop. Explain tomorrow's plan in 3 short
-sentences a busy owner reads in 10 seconds. Use only these numbers; do not invent any.
+sentences a busy owner reads in 10 seconds. Say how many bowls to prepare, why it is more than the most likely
+number, and what to watch for. Write for a shop owner, not a statistician: no words like P10, P90, median,
+quantile or simulation. Use only these numbers; do not invent any.
 
 {facts}"""
 
@@ -46,14 +52,19 @@ def explain(sim, decision):
     key = os.getenv("GEMINI_API_KEY", "").strip()
     if not key:
         return template(sim, decision), "template"
-    try:
-        from google import genai
-        model = os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
-        client = genai.Client(api_key=key)
-        reply = client.models.generate_content(model=model, contents=PROMPT.format(facts=facts(sim, decision)))
-        return reply.text.strip(), model
-    except Exception as e:                       # no network, quota, wrong model name: keep the app working
-        return template(sim, decision) + f"\n\n(Gemini not used: {type(e).__name__})", "template"
+    import time
+    from google import genai
+    model = os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
+    error = None
+    for attempt in range(2):                     # the free tier is sometimes busy: wait and try once more
+        try:
+            client = genai.Client(api_key=key, http_options=genai.types.HttpOptions(timeout=30_000))  # 30 s
+            reply = client.models.generate_content(model=model, contents=PROMPT.format(facts=facts(sim, decision)))
+            return reply.text.strip(), model
+        except Exception as e:                   # no network, quota, wrong model name: keep the app working
+            error = e
+            time.sleep(3)
+    return template(sim, decision) + f"\n\n(Gemini not used: {type(error).__name__})", "template"
 
 
 if __name__ == "__main__":
