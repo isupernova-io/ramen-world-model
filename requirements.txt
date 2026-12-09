@@ -1,0 +1,13 @@
+# CPU-only is fine. For a smaller download of PyTorch on CPU:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+numpy
+pandas
+matplotlib
+torch
+lightning
+pytorch-forecasting
+streamlit
+altair
+google-genai
+python-dotenv
+pytest
