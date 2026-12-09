@@ -71,7 +71,8 @@ python scripts/nightly.py
 ```
 
 Adds the day's result to the forecast log, retrains on Sunday nights, plans tomorrow, and prints a warning when
-the 7-day average error is more than twice the validation error.
+the forecast keeps missing in the same direction: the 7-day average of (forecast minus actual) goes past twice the
+validation error. Single days miss both ways and cancel out; a real change in the world makes the misses pile up.
 
 To watch the alarm without waiting three weeks:
 

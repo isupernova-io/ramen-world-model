@@ -1,5 +1,8 @@
-"""Step 6, USE: run every night. Add today's sales, check yesterday's forecast, retrain on Mondays,
-plan tomorrow, and warn when the model starts to miss.
+"""Step 6, USE: run every night. Add today's sales, check yesterday's forecast, retrain on Sunday nights,
+plan tomorrow, and warn when the forecast keeps missing in the same direction.
+
+The alarm looks at the 7-day average of (forecast - actual). Single days miss both ways (the weather was not
+known the night before), so they cancel out. When the world changes, the misses pile up on one side.
 
 Real use:   python scripts/nightly.py                 (after today's sales row is added to data/sales.csv)
 Demo:       python scripts/nightly.py --demo 21 --world-changes-after 10
@@ -38,7 +41,7 @@ def night(sales_path, log_path, rng=None, shift=0, retrain=True):
         columns=["date", "p10", "p50", "p90", "prep", "actual", "error"])
     hit = log.date == today.date
     log.loc[hit, "actual"] = today.bowls
-    log.loc[hit, "error"] = (log.loc[hit, "p50"] - today.bowls).abs()
+    log.loc[hit, "error"] = log.loc[hit, "p50"] - today.bowls          # + = forecast too high
 
     df = add_features(raw)
     if retrain and today.date.dayofweek == 6:            # Sunday night: retrain for the new week
@@ -53,18 +56,19 @@ def night(sales_path, log_path, rng=None, shift=0, retrain=True):
 
     valid_mae = json.loads((ROOT / "outputs" / "metrics.json").read_text())["mae"]
     recent = log.dropna(subset=["error"]).tail(WINDOW)
-    mae7 = recent.error.astype(float).mean() if len(recent) == WINDOW else float("nan")
-    alarm = mae7 > ALARM_FACTOR * valid_mae
+    gap7 = recent.error.astype(float).mean() if len(recent) == WINDOW else float("nan")
+    alarm = abs(gap7) > ALARM_FACTOR * valid_mae
     print(f"{today.date:%Y-%m-%d}: sold {int(today.bowls)}. Tomorrow: prep {int(best.prep)} "
-          f"(P50 {s['p50']}). 7-day error {mae7:.1f} vs validation {valid_mae}"
-          + ("  <-- WARNING: the model is missing; check what changed and retrain" if alarm else ""))
+          f"(P50 {s['p50']}). 7-day average miss {gap7:+.1f}, alarm at +/-{ALARM_FACTOR * valid_mae:.0f}"
+          + ("  <-- WARNING: the forecast keeps missing; check what changed and retrain" if alarm else ""))
     return alarm
 
 
 def plot_monitor(log_path, valid_mae, path, changed=None):
     from src.style import plt, BLUE, ORANGE, RED, INK2, note, date_axis
     log = pd.read_csv(log_path, parse_dates=["date"]).dropna(subset=["actual"])
-    err7 = log.error.rolling(WINDOW).mean()
+    gap7 = log.error.astype(float).rolling(WINDOW).mean()
+    line = ALARM_FACTOR * valid_mae
     fig, (ax, ex) = plt.subplots(2, 1, sharex=True, figsize=(10, 6), gridspec_kw=dict(height_ratios=[2, 1]))
     ax.fill_between(log.date, log.p10, log.p90, color=BLUE, alpha=0.15, lw=0, label="Forecast range (P10 to P90)")
     ax.plot(log.date, log.p50, color=BLUE, label="Forecast (P50)")
@@ -72,16 +76,19 @@ def plot_monitor(log_path, valid_mae, path, changed=None):
     ax.set_title("Every night: forecast tomorrow, then check it")
     ax.legend(loc="lower left", ncol=3, fontsize=10)
     ax.set_ylabel("Bowls")
-    ex.plot(log.date, err7, color="#191919", label=f"{WINDOW}-day average error")
-    ex.axhline(ALARM_FACTOR * valid_mae, color=RED, ls="--", lw=1.5, label=f"Alarm line ({ALARM_FACTOR:.0f} x validation error)")
-    over = err7 > ALARM_FACTOR * valid_mae
-    ex.scatter(log.date[over], err7[over], color=RED, s=50, zorder=3)
+    ex.axhline(0, color=INK2, lw=1)
+    ex.plot(log.date, gap7, color="#191919", label=f"{WINDOW}-day average miss (forecast minus actual)")
+    for y in (line, -line):
+        ex.axhline(y, color=RED, ls="--", lw=1.5, label=f"Alarm line ({ALARM_FACTOR:.0f} x validation error)" if y > 0 else None)
+    over = gap7.abs() > line
+    ex.scatter(log.date[over], gap7[over], color=RED, s=50, zorder=3)
     if changed is not None:
         for a in (ax, ex):
             a.axvline(changed, color=INK2, lw=1)
         ax.text(changed, ax.get_ylim()[1], " new highway exit opens", va="top", fontsize=11, color=INK2)
-    ex.set_ylabel("Error (bowls)")
-    ex.legend(loc="upper left", fontsize=10)
+    ex.set_ylabel("Miss (bowls)")
+    ex.legend(loc="upper left", fontsize=9)
+    ex.set_ylim(-line * 1.6, max(line * 1.6, gap7.max() * 1.15))
     ax.set_ylim(top=ax.get_ylim()[1] + 25)
     date_axis(ex, 3)
     note(ex, "Synthetic data. The change is planted to show the alarm.", y=-0.42)
