@@ -29,7 +29,7 @@ Python 3.10 to 3.12.
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
-pip install torch --index-url https://download.pytorch.org/whl/cpu   # smaller CPU-only PyTorch
+pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu   # smaller CPU-only PyTorch
 pip install -r requirements.txt
 ```
 
@@ -44,7 +44,9 @@ python -m pytest -q          # did the model learn the planted rules?
 streamlit run app.py         # 6. the dashboard
 ```
 
-Charts and numbers go to `outputs/`.
+Charts and numbers go to `outputs/`. Training has some randomness, so on another computer your numbers can be a
+little different (for example 235 instead of 240 bowls); the story stays the same. The repository already includes
+a trained model, so `streamlit run app.py` also works right after setup.
 
 ## Gemini explanation (optional, free)
 
@@ -53,6 +55,9 @@ The dashboard's "Explain with Gemini" button turns the numbers into three plain 
 1. Get a free API key at [Google AI Studio](https://aistudio.google.com/apikey).
 2. Copy `.env.example` to `.env` and paste the key after `GEMINI_API_KEY=`.
 3. Restart the dashboard.
+
+The app uses `gemini-2.5-flash-lite` and tries other models if that one is busy or retired. To pick another
+model, set `GEMINI_MODEL` in `.env`.
 
 Without a key the app still works and shows a fixed sentence with the same numbers. The numbers always come from
 the world model; Gemini only puts them into words. `.env` is in `.gitignore`, so your key stays on your computer.
