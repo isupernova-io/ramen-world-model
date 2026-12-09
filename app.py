@@ -94,7 +94,8 @@ with left:
 with right:
     st.subheader("Explain for the owner")
     if st.button("Explain with Gemini", type="primary"):
-        text, source = explain(sim, decision)
+        with st.spinner("Asking Gemini..."):
+            text, source = explain(sim, decision)
         st.session_state["explain"] = (text, source)
     if "explain" in st.session_state:
         text, source = st.session_state["explain"]

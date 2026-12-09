@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 DEFAULT_MODEL = "gemini-2.5-flash-lite"           # fast and on the free tier
-FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-flash-lite-latest"]   # tried if the first one fails
+FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite"]      # tried if the first one is busy
 
 
 def facts(sim, decision):
@@ -55,16 +55,16 @@ def explain(sim, decision):
         return template(sim, decision), "template"
     import time
     from google import genai
-    client = genai.Client(api_key=key, http_options=genai.types.HttpOptions(timeout=30_000))  # 30 s
+    client = genai.Client(api_key=key, http_options=genai.types.HttpOptions(timeout=15_000))  # 15 s
     chosen = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
     error = None
-    for model in [chosen, chosen] + [m for m in FALLBACK_MODELS if m != chosen]:  # retry once, then others
+    for model in [chosen] + [m for m in FALLBACK_MODELS if m != chosen]:   # free tier is sometimes busy
         try:
             reply = client.models.generate_content(model=model, contents=PROMPT.format(facts=facts(sim, decision)))
             return reply.text.strip(), model
         except Exception as e:                   # busy, quota, retired model name: keep the app working
             error = e
-            time.sleep(2)
+            time.sleep(1)
     return template(sim, decision) + f"\n\n(Gemini not used: {type(error).__name__})", "template"
 
 
