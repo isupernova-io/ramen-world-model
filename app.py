@@ -54,7 +54,7 @@ decision = dict(prep=int(best.prep), expected_profit=round(best.expected_profit)
 
 # ---- header and headline numbers ----
 st.title("🍜 Rest-stop ramen: how many bowls tomorrow?")
-st.caption(f"Tomorrow is {pd.Timestamp(sim['date']):%A, %B %d, %Y}. Synthetic data (rules planted on purpose). "
+st.caption(f"Tomorrow is {pd.Timestamp(sim['date']):%A, %B %d, %Y}. Fictional shop, synthetic data. "
            "Every future runs through the trained model.")
 c = st.columns(4)
 c[0].metric("Prepare", f"{decision['prep']} bowls")
