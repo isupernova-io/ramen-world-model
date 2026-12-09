@@ -2,7 +2,6 @@
 __pycache__/
 .pytest_cache/
 .env
-models/*.ckpt
 outputs/
 data/forecast_log.csv
 lightning_logs/
