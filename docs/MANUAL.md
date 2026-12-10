@@ -1,7 +1,8 @@
 # Build a World Model with Claude: the guide
 
 This is the guide for the NovaPunk AI video **"Build a World Model with Claude"**. You play the owner of a ramen
-shop at a highway rest stop. You have three years of daily sales. With Claude Code in VS Code, you build a small
+shop in a service area on the New York State Thruway near Buffalo, right in the lake-effect snow belt. You have
+six years of daily sales. With Claude Code in VS Code, you build a small
 world model that tells you how many bowls to prepare tomorrow, even when the evening news says snow.
 
 You don't write the code yourself. You give Claude Code one prompt per step, read what it made, and check the
@@ -64,6 +65,8 @@ Keep this file to yourself. Never paste the key into a chat, a prompt, or a scre
 
 **3. Open the folder.** Start VS Code, choose **File → Open Folder → `C:\ramen`**, and open the Claude Code
 panel with the Claude Code icon (if you can't find it, type "Claude Code" in the Command Palette, **Ctrl+Shift+P**).
+The first time, it asks you to sign in: choose your **Claude account (subscription)**, not an API key. An API key
+is billed separately, per use.
 
 **4. Check Python.** In VS Code's terminal (**Terminal → New Terminal**):
 
@@ -90,8 +93,8 @@ itself.
 
 ## 4. The shop's data
 
-`data/sales.csv` holds one row per day, from 2023-01-01 to 2026-01-15 (1,111 days). The last day is today in the
-story: the evening news just said snow tomorrow.
+`data/sales.csv` holds one row per day, from 2021-01-01 to 2026-12-31 (2,191 days). The last day is today in the
+story: Thursday, December 31, 2026. The evening news just said snow tomorrow, New Year's Day.
 
 | Column | Meaning |
 |---|---|
@@ -109,19 +112,27 @@ The shop and its data are fictional (synthetic), made for this tutorial.
 
 **How each step works**
 
-1. Copy the prompt (GitHub shows a copy button at the top right of each box) and paste it into the Claude Code panel.
-2. Claude Code plans, writes files and runs them. When it asks for permission to edit a file or run a command,
-   read what it wants to do, then allow it.
+1. Every prompt is also a small text file in the `prompts` folder (`prompts/0_plan.txt` and so on). Open the
+   step's file in VS Code, press **Ctrl+A** and **Ctrl+C**, click the Claude Code input box, press **Ctrl+V** and
+   **Enter**. (On GitHub you can also use the copy button at the top right of each box below.)
+2. Claude Code plans, writes files and runs them. In **Auto** mode (the default) it goes ahead with low-risk work
+   by itself and asks only when needed. When it asks, read what it wants to do, then allow it.
 3. Check the result with the **Check** list before you go on. If something is off, say so in plain words: that is
    your job as the owner.
+
+Keep this guide closed in VS Code while you work: Claude Code attaches the open file to your message, and with the
+whole guide attached it may run ahead into later steps. An open prompt file is fine.
 
 **Your numbers will differ a little from the video.** Claude writes slightly different code each time, and
 training has some randomness. Use the **Check** lists, not exact numbers.
 
 ### Step 0. Plan
 
+File: `prompts/0_plan.txt`
+
 ```text
-I run a ramen shop at a highway rest stop. My daily sales for the last three years are in data/sales.csv
+I run a ramen shop in a New York State Thruway service area near Buffalo, in the lake-effect snow belt. My
+daily sales for the last six years are in data/sales.csv
 (columns: date, bowls, holiday, snow_news, snow, road_closed, buses). I want a small world model that tells me
 how many bowls to prepare tomorrow, especially when the evening news says snow. Plan it in six steps:
 observation, see, look ahead, choose, action, use. Everything runs locally on my laptop, CPU only, Python 3.12.
@@ -138,6 +149,8 @@ requirements.txt.
 
 ### Step 1. Observation: look at the sales log
 
+File: `prompts/1_observation.txt`
+
 ```text
 Look at data/sales.csv. Tell me: the number of days; the average bowls on days with no snow, with snow and the
 road open, and with snow and the road closed; how often it snows the day after a snow-news evening; and how often
@@ -146,12 +159,14 @@ charts to outputs/.
 ```
 
 **Check**
-- 1,111 days.
-- Averages near **236** (no snow), **202** (snow, road open) and **312** (snow, road closed). Snow keeps people
-  home, but a closed road strands drivers at the rest stop.
-- It snows after about **65%** of snow-news evenings; the road closes on about **33%** of snow days.
+- 2,191 days.
+- Averages near **237** (no snow), **212** (snow, road open) and **302** (snow, road closed). Snow keeps people
+  home, but a closed Thruway strands drivers at the service area.
+- It snows after about **70%** of snow-news evenings; the road closes on about **40%** of snow days.
 
 ### Step 2. See: features
+
+File: `prompts/2_see.txt`
 
 ```text
 Create src/features.py. Build features for forecasting: day of week, month, holiday, snow news today and
@@ -165,20 +180,25 @@ simulation (snow, road closure, buses), and observed only (bowls).
 
 ### Step 3a. Look ahead: train
 
+File: `prompts/3a_train.txt`
+
 ```text
 Create src/train.py. Train a Temporal Fusion Transformer with quantile loss on CPU. Validate on the last 60
 days, one day ahead at a time, not on a single day. Report the average error, compare it with simply using
-last week's sales, and save the model and a forecast-versus-actual chart.
+last week's sales, and save the model and a forecast-versus-actual chart. Snow and closure days are rare, so
+keep the training steady: learning rate 0.01, a full 25 epochs without early stopping, and a fixed random seed.
 ```
 
-Training takes about 1 to 3 minutes on a laptop CPU.
+Training takes about 2 to 5 minutes on a laptop CPU.
 
 **Check**
-- The model's average error is clearly lower than "last week's sales" (in the video: about 13.5 against 33.7
-  bowls).
+- The model's average error is clearly lower than "last week's sales" (about 38 bowls on this data). In our
+  tests the model came in around 12 to 15.
 - In the chart, the forecast follows the real sales, including the snow days.
 
 ### Step 3b. Look ahead: 1,000 tomorrows
+
+File: `prompts/3b1_futures.txt`
 
 ```text
 Create src/simulate.py. For tomorrow, sample 1,000 futures: snow with the chance we measured in step 1 after a
@@ -189,15 +209,23 @@ snow with the road open, and snow with the road closed.
 ```
 
 **Check (the owner's check)**
-- The three kinds of future must land **far apart**, in the same order as the sales log: snow with the road
-  closed highest, snow with the road open lowest.
-- If they come out almost the same, the futures were probably matched to the wrong answers. Tell Claude:
+- The three kinds of future land in the same order as the sales log: snow with the road closed highest, snow with
+  the road open lowest.
+- Compare the **gaps from "no snow"**, not the averages themselves (tomorrow is one particular day, a holiday).
+  Expect snow with the road open about **25 bowls lower** and a closure about **50 bowls higher**.
+- Why 50 and not the log's raw 65: closure days in the log are more often holidays and evenings with snow news
+  (a rush nobody knows a day ahead), and they fall in winter. Compare like-for-like days and a closure adds about
+  50. In our run the futures came out −23 and +47.
+- Only if the gaps come out much smaller (less than half: under about 12 and 25), tell Claude
+  (`prompts/3b2_fix_if_too_close.txt`). Skip this file when the gaps look right:
 
   ```text
-  The three kinds of future come out almost the same, but the sales log says they should be far apart. Find out why.
+  The gaps between the kinds of future are much smaller than they should be (about 25 bowls lower with snow and the road open, about 50 higher with the road closed, on like-for-like days in the sales log). Find out why and fix it. Every future must still run through the trained model.
   ```
 
 ### Step 3c. Test what the owner knows
+
+File: `prompts/3c_tests.txt`
 
 ```text
 Write tests that check the model learned what I know about my shop: with everything else fixed, a road closure
@@ -209,6 +237,8 @@ must raise the forecast, snow with the road open must lower it, and more buses m
 
 ### Steps 4 and 5. Choose and act
 
+File: `prompts/4-5_choose_and_act.txt`
+
 ```text
 Create src/decide.py. A bowl sells for $9 and costs $3 to prepare; leftovers are thrown away. For each prep
 amount from 150 to 360, compute the expected profit over the 1,000 futures and pick the best. Turn it into
@@ -216,11 +246,13 @@ tomorrow's prep and staff list, and plot the profit curve.
 ```
 
 **Check**
-- The best prep amount is **above** the most likely sales (in the video: 235 against about 211). A missed sale
-  loses $6, a leftover bowl only $3, so it pays to prepare a little extra.
+- The best prep amount is **above** the most likely sales. A missed sale loses $6, a leftover bowl only $3, so
+  it pays to prepare a little extra.
 - The prep list has noodles, broth, eggs, green onion and cooks.
 
 ### Step 6a. Use: the dashboard and Gemini
+
+File: `prompts/6a_dashboard.txt`
 
 ```text
 Create app.py with Streamlit: tomorrow's recommended bowls, the 1,000 futures, the profit curve, the prep list,
@@ -242,6 +274,8 @@ On Google's free tier, what you send may be used to improve Google's products. T
 data; for a real shop's data, use a paid tier or a local model.
 
 ### Step 6b. Use: every night
+
+File: `prompts/6b_nightly.txt`
 
 ```text
 Create scripts/nightly.py: add the day's sales, log forecast and actual, retrain once a week, plan tomorrow,

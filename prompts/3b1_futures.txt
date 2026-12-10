@@ -1,0 +1,5 @@
+Create src/simulate.py. For tomorrow, sample 1,000 futures: snow with the chance we measured in step 1 after a
+snow-news evening, a road closure with the measured chance on snow days, and buses from a Poisson distribution
+with the average from the log. Run every future through the trained model, not a hand-written formula, and draw
+one value from the model's range for each. Save the results and a chart of the 1,000 futures colored by no snow,
+snow with the road open, and snow with the road closed.

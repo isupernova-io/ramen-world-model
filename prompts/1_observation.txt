@@ -1,0 +1,4 @@
+Look at data/sales.csv. Tell me: the number of days; the average bowls on days with no snow, with snow and the
+road open, and with snow and the road closed; how often it snows the day after a snow-news evening; and how often
+the road closes on a snow day. Plot one winter month with the news, snow and road-closure days marked. Save
+charts to outputs/.

@@ -1,0 +1,3 @@
+Create src/decide.py. A bowl sells for $9 and costs $3 to prepare; leftovers are thrown away. For each prep
+amount from 150 to 360, compute the expected profit over the 1,000 futures and pick the best. Turn it into
+tomorrow's prep and staff list, and plot the profit curve.

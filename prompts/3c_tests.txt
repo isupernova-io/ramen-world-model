@@ -1,0 +1,2 @@
+Write tests that check the model learned what I know about my shop: with everything else fixed, a road closure
+must raise the forecast, snow with the road open must lower it, and more buses must raise it. Run them.
