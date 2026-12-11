@@ -192,8 +192,8 @@ keep the training steady: learning rate 0.01, a full 25 epochs without early sto
 Training takes about 2 to 5 minutes on a laptop CPU.
 
 **Check**
-- The model's average error is clearly lower than "last week's sales" (about 38 bowls on this data). In our
-  tests the model came in around 12 to 15.
+- The model's average error is clearly lower than "last week's sales" (about 38 bowls on this data). In the
+  video's run the model came in at 15.7 against 37.7; your number will differ a little.
 - In the chart, the forecast follows the real sales, including the snow days.
 
 ### Step 3b. Look ahead: 1,000 tomorrows
@@ -215,7 +215,7 @@ snow with the road open, and snow with the road closed.
   Expect snow with the road open about **25 bowls lower** and a closure about **50 bowls higher**.
 - Why 50 and not the log's raw 65: closure days in the log are more often holidays and evenings with snow news
   (a rush nobody knows a day ahead), and they fall in winter. Compare like-for-like days and a closure adds about
-  50. In our run the futures came out −23 and +47.
+  50. In the video's run the futures came out −28 and +63.
 - Only if the gaps come out much smaller (less than half: under about 12 and 25), tell Claude
   (`prompts/3b2_fix_if_too_close.txt`). Skip this file when the gaps look right:
 
@@ -247,7 +247,7 @@ tomorrow's prep and staff list, and plot the profit curve.
 
 **Check**
 - The best prep amount is **above** the most likely sales. A missed sale loses $6, a leftover bowl only $3, so
-  it pays to prepare a little extra.
+  it pays to prepare a little extra. In the video's run: 267 bowls, with the most likely sales about 242.
 - The prep list has noodles, broth, eggs, green onion and cooks.
 
 ### Step 6a. Use: the dashboard and Gemini
@@ -288,6 +288,8 @@ Task Scheduler.
 **Check**
 - In the demo, the alarm stays quiet before the change and goes off a few days after it.
 - Single bad days don't set it off. Only misses that pile up on one side do.
+- The demo can take about 10 minutes, because it retrains the model once a week like the real nightly run
+  (about 2 to 3 minutes each time). The log keeps moving between retrains.
 
 That's the whole world model: observe, see, look ahead, choose, act, use.
 
