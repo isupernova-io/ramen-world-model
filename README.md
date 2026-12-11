@@ -3,7 +3,7 @@
 **How many bowls should a rest-stop ramen shop prepare tomorrow, when the news says snow?**
 
 Build your own small world model with Claude Code in VS Code, step by step, on your laptop (CPU only).
-This repository holds what you start with in the NovaPunk AI video **"Build a World Model with Claude"**:
+This repository holds what you start with in the NovaPunk AI video **"How to Build Your World Model with Claude Code"** (https://youtu.be/zCEQGKQ8AME):
 the shop's six-year sales log and the guide. You build the rest.
 
 ![The dashboard you will build](docs/dashboard.png)
