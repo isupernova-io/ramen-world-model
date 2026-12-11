@@ -1,0 +1,9 @@
+I run a ramen shop in a New York State Thruway service area near Buffalo, in the lake-effect snow belt. My
+daily sales for the last six years are in data/sales.csv
+(columns: date, bowls, holiday, snow_news, snow, road_closed, buses). I want a small world model that tells me
+how many bowls to prepare tomorrow, especially when the evening news says snow. Plan it in six steps:
+observation, see, look ahead, choose, action, use. Everything runs locally on my laptop, CPU only, Python 3.12.
+Write the plan as PLAN.md and the project rules as CLAUDE.md. My Gemini API key is already in .env: never print
+it or write it into code. Then create a virtual environment in .venv and install what the plan needs: the
+CPU-only PyTorch, PyTorch Forecasting, Streamlit, google-genai, python-dotenv and pytest. Save the versions to
+requirements.txt.

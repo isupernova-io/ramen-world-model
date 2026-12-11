@@ -1,0 +1,4 @@
+Create src/train.py. Train a Temporal Fusion Transformer with quantile loss on CPU. Validate on the last 60
+days, one day ahead at a time, not on a single day. Report the average error, compare it with simply using
+last week's sales, and save the model and a forecast-versus-actual chart. Snow and closure days are rare, so
+keep the training steady: learning rate 0.01, a full 25 epochs without early stopping, and a fixed random seed.

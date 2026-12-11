@@ -1,0 +1,7 @@
+Create app.py with Streamlit: tomorrow's recommended bowls, the 1,000 futures, the profit curve, the prep list,
+and the last 60 days of forecast versus actual. Put the scenario (snow chance, road closure chance, buses,
+price, cost) in the sidebar. Add an "Explain with Gemini" button that calls the Gemini API through
+src/explain.py, reading GEMINI_API_KEY from .env with python-dotenv. Use gemini-2.5-flash-lite with a 15-second
+timeout, and try another model if that one is busy. Give Gemini our numbers as plain sentences with the reason
+for each, and tell it only to put them into words. If there is no key, show a fixed sentence with the numbers.
+Then start the dashboard.

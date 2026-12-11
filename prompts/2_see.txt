@@ -1,0 +1,3 @@
+Create src/features.py. Build features for forecasting: day of week, month, holiday, snow news today and
+yesterday, last week's sales. Split them into known ahead (calendar, news), scenario inputs we will vary in the
+simulation (snow, road closure, buses), and observed only (bowls).

@@ -1,0 +1,5 @@
+Create scripts/nightly.py: add the day's sales, log forecast and actual, retrain once a week, plan tomorrow,
+and warn when the forecast keeps missing in the same direction: the 7-day average of forecast minus actual is
+more than twice the validation error. Add a demo that makes up a few weeks of sales where a new highway exit
+opens halfway, so we can see the alarm. Run the demo, then show me how to schedule the nightly run with Windows
+Task Scheduler.

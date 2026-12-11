@@ -1,119 +1,195 @@
-"""Step 6, USE: the owner's dashboard.   Run:  streamlit run app.py"""
+"""Step 6, Use: the dashboard.
+
+Run:  .venv\\Scripts\\python.exe -m streamlit run app.py
+"""
+
+from __future__ import annotations
+
 import json
+import sys
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
-from src.features import load
-from src.simulate import load_model, simulate, summary, scenario_for, COLORS
-from src.decide import profit_curve, choose, action_list, PRICE, COST
-from src.explain import explain
-
 ROOT = Path(__file__).resolve().parent
-st.set_page_config(page_title="Ramen world model", page_icon="🍜", layout="wide")
+sys.path.insert(0, str(ROOT / "src"))
+
+from decide import PREP_MAX, PREP_MIN, decide  # noqa: E402
+from explain import explain, has_key  # noqa: E402
+from features import load_sales  # noqa: E402
+from simulate import KIND_COLORS, KINDS, measured_chances, simulate, summarize, tomorrow_chances  # noqa: E402
+
+OUT = ROOT / "outputs"
+MODEL = OUT / "tft.ckpt"
+
+st.set_page_config(page_title="Ramen: bowls tomorrow", page_icon="🍜", layout="wide")
 
 
-@st.cache_resource
-def model_and_data():
-    model, params = load_model()
-    return model, params, load()
+# --- Data -----------------------------------------------------------------------------------
+@st.cache_data(show_spinner=False)
+def base():
+    sales = load_sales()
+    ch = tomorrow_chances(sales, measured_chances(sales))
+    metrics_path = OUT / "metrics.json"
+    metrics = json.loads(metrics_path.read_text()) if metrics_path.exists() else None
+    val_path = OUT / "validation.csv"
+    val = pd.read_csv(val_path, parse_dates=["date"]) if val_path.exists() else None
+    return sales, ch, metrics, val
 
 
-@st.cache_data(show_spinner="Running 1,000 tomorrows through the model...")
-def run(p_snow, p_close, bus_mean, price, cost):
-    model, params, df = model_and_data()
-    sc = scenario_for(df.iloc[-1]) | dict(p_snow=p_snow, p_close=p_close, bus_mean=bus_mean)
-    futures, sc = simulate(model, params, df, scenario=sc)
-    curve = profit_curve(futures.bowls, price=price, cost=cost)
-    return futures, summary(futures, sc), curve
+@st.cache_data(show_spinner="Running 1,000 futures through the model...")
+def futures(p_snow: float, p_closed: float, mean_buses: float) -> pd.DataFrame:
+    return simulate(p_snow, p_closed, mean_buses, sales=load_sales())
 
 
-model, params, df = model_and_data()
-today = df.iloc[-1]
-base = scenario_for(today)
+if not MODEL.exists():
+    st.error("No trained model yet. Run `.venv\\Scripts\\python.exe src\\train.py` first.")
+    st.stop()
 
-# ---- sidebar: what we believe about tomorrow ----
-st.sidebar.header("Tomorrow's scenario")
-st.sidebar.caption("Tonight's news: **snow tomorrow**" if today.snow_news else "Tonight's news: no snow warning")
-p_snow = st.sidebar.slider("Chance of snow", 0.0, 1.0, float(base["p_snow"]), 0.05)
-p_close = st.sidebar.slider("Chance the road closes, if it snows", 0.0, 1.0, float(base["p_close"]), 0.05)
-bus_mean = st.sidebar.slider("Tour buses expected", 0.0, 6.0, float(base["bus_mean"]), 0.5)
-price = st.sidebar.number_input("Price per bowl ($)", 1.0, 30.0, PRICE, 0.5)
-cost = st.sidebar.number_input("Cost per bowl ($)", 0.5, 20.0, COST, 0.5)
+sales, ch, metrics, val = base()
+tomorrow = pd.Timestamp(ch["date"])
 
-futures, sim, curve = run(p_snow, p_close, bus_mean, price, cost)
-best = choose(curve)
-middle = curve.iloc[(curve.prep - sim["p50"]).abs().argmin()]
-acts = action_list(int(best.prep))
-decision = dict(prep=int(best.prep), expected_profit=round(best.expected_profit),
-                sold_out_chance=round(best.sold_out_chance, 2), leftover=round(best.leftover),
-                if_prep_median=dict(prep=int(middle.prep), expected_profit=round(middle.expected_profit)),
-                actions=acts)
+# --- Sidebar: the scenario ------------------------------------------------------------------
+with st.sidebar:
+    st.header("Tomorrow's scenario")
+    st.caption(f"Tonight's news: **{'snow tomorrow' if ch['snow_news_tonight'] else 'no snow'}**")
+    p_snow = st.slider("Chance of snow", 0.0, 1.0, round(ch["p_snow"], 2), 0.01,
+                       help="Default: how often it snowed after an evening like tonight, in the sales log.")
+    p_closed = st.slider("Chance the road closes, if it snows", 0.0, 1.0, round(ch["p_closed_given_snow"], 2), 0.01,
+                         help="Default: how often the Thruway closed on a snow day, in the sales log.")
+    mean_buses = st.slider("Tour buses expected", 0.0, 6.0, round(ch["mean_buses"], 1), 0.1,
+                           help="Average of a Poisson draw. Default: the log's average per day.")
+    price = st.number_input("Price per bowl ($)", 1.0, 50.0, 9.0, 0.5)
+    cost = st.number_input("Cost per bowl ($)", 0.0, 49.0, 3.0, 0.5)
+    if cost >= price:
+        st.warning("Cost is at or above price: every bowl loses money.")
 
-# ---- header and headline numbers ----
+fut = futures(p_snow, p_closed, mean_buses)
+d = decide(fut, price=price, cost=cost)
+curve = d.pop("curve")
+summary = summarize(fut)
+scenario = {"snow_news_tonight": ch["snow_news_tonight"], "p_snow": p_snow, "p_closed": p_closed,
+            "mean_buses": mean_buses}
+
+# --- Header and the answer ------------------------------------------------------------------
 st.title("🍜 Rest-stop ramen: how many bowls tomorrow?")
-st.caption(f"Tomorrow is {pd.Timestamp(sim['date']):%A, %B %d, %Y}. Fictional shop, synthetic data. "
-           "Every future runs through the trained model.")
-c = st.columns(4)
-c[0].metric("Prepare", f"{decision['prep']} bowls")
-c[1].metric("Most likely sales (P50)", f"{sim['p50']} bowls")
-c[2].metric("Likely range (P10 to P90)", f"{sim['p10']} to {sim['p90']}")
-c[3].metric("Chance of selling out", f"{decision['sold_out_chance']:.0%}")
+st.caption(f"Tomorrow is {tomorrow.strftime('%A, %B')} {tomorrow.day}, {tomorrow.year}. "
+           "Fictional shop, synthetic data. Every future runs through the trained model.")
 
-# ---- the 1,000 futures and the profit curve ----
-kind_color = alt.Color("kind:N", title=None, scale=alt.Scale(domain=list(COLORS), range=list(COLORS.values())),
-                       legend=alt.Legend(orient="top"))
+pct = summary["percentiles"]
+c1, c2, c3, c4, c5 = st.columns(5)
+c1.metric("Prepare", f"{d['best_prep']} bowls")
+c2.metric("Expected profit", f"${d['expected_profit']:,.0f}")
+c3.metric("Most likely sales (P50)", f"{pct['p50']} bowls")
+c4.metric("Likely range (P5 to P95)", f"{pct['p05']} to {pct['p95']}")
+c5.metric("Chance of selling out", f"{d['p_sell_out']:.0%}")
+if d["best_prep"] in (PREP_MIN, PREP_MAX):
+    st.warning(f"The best prep is at the edge of the range searched ({PREP_MIN} to {PREP_MAX}).")
+
+# --- Futures and profit curve ---------------------------------------------------------------
 left, right = st.columns(2)
+color = alt.Color("kind:N", title=None, scale=alt.Scale(domain=KINDS, range=[KIND_COLORS[k] for k in KINDS]),
+                  legend=alt.Legend(orient="top"))
+
 with left:
     st.subheader("1,000 possible tomorrows")
-    hist = alt.Chart(futures).mark_bar(binSpacing=1).encode(
-        x=alt.X("bowls:Q", bin=alt.Bin(step=10), title="Bowls sold tomorrow"),
-        y=alt.Y("count():Q", stack=True, title="Futures"), color=kind_color,
-        tooltip=["kind:N", alt.Tooltip("count():Q", title="futures")])
-    rules = alt.Chart(pd.DataFrame(dict(x=[sim["p10"], sim["p50"], sim["p90"]], label=["P10", "P50", "P90"]))
-                      ).mark_rule(strokeDash=[4, 3], color="#191919").encode(x="x:Q", tooltip=["label", "x"])
-    st.altair_chart(hist + rules, use_container_width=True)
+    hist = (
+        alt.Chart(fut)
+        .mark_bar()
+        .encode(
+            x=alt.X("bowls:Q", bin=alt.Bin(step=5), title="Bowls sold tomorrow"),
+            y=alt.Y("count():Q", stack=True, title="Futures"),
+            color=color,
+            order=alt.Order("kind_order:Q"),
+            tooltip=["kind:N", alt.Tooltip("count():Q", title="futures")],
+        )
+        .transform_calculate(kind_order=f"indexof({json.dumps(KINDS)}, datum.kind)")
+    )
+    prep_rule = alt.Chart(pd.DataFrame({"x": [d["best_prep"]]})).mark_rule(color="#08519c", strokeDash=[5, 3]).encode(
+        x="x:Q")
+    st.altair_chart((hist + prep_rule).properties(height=330), width="stretch")
+    by = summary["by_kind"]
+    st.caption(" · ".join(f"{k}: {v['futures']} futures, avg {v['mean_bowls']:.0f}" for k, v in by.items()
+                          if v["futures"]) + f" · dashed line: prep {d['best_prep']}")
+
 with right:
     st.subheader("Expected profit for each prep amount")
-    line = alt.Chart(curve).mark_line(color="#257de0", strokeWidth=2).encode(
-        x=alt.X("prep:Q", title="Bowls prepared"), y=alt.Y("expected_profit:Q", title="Expected profit ($)",
-                                                          scale=alt.Scale(zero=False)),
-        tooltip=["prep", alt.Tooltip("expected_profit:Q", format="$,.0f"),
-                 alt.Tooltip("sold_out_chance:Q", format=".0%")])
-    dot = alt.Chart(pd.DataFrame([best])).mark_point(size=160, filled=True, color="#f47230").encode(
-        x="prep:Q", y="expected_profit:Q")
-    st.altair_chart(line + dot, use_container_width=True)
+    line = alt.Chart(curve).mark_line(color="#2171b5", strokeWidth=2.5).encode(
+        x=alt.X("prep:Q", title="Bowls prepared", scale=alt.Scale(domain=[PREP_MIN, PREP_MAX])),
+        y=alt.Y("expected_profit:Q", title="Expected profit ($)", scale=alt.Scale(zero=False)),
+        tooltip=[alt.Tooltip("prep:Q", title="prep"), alt.Tooltip("expected_profit:Q", title="profit $", format=",.0f"),
+                 alt.Tooltip("p_sell_out:Q", title="sell-out chance", format=".0%"),
+                 alt.Tooltip("expected_leftover:Q", title="leftovers", format=".0f")],
+    )
+    best = alt.Chart(pd.DataFrame({"prep": [d["best_prep"]], "expected_profit": [d["expected_profit"]]})).mark_point(
+        color="#e6550d", size=120, filled=True).encode(x="prep:Q", y="expected_profit:Q")
+    st.altair_chart((line + best).properties(height=360), width="stretch")
+    st.caption(f"Best: {d['best_prep']} bowls. Expected to sell {d['expected_sold']:.0f}, "
+               f"throw away {d['expected_leftover']:.0f}, turn away {d['expected_turned_away']:.0f}.")
 
-# ---- the plan and the explanation ----
-left, right = st.columns([1, 2])
+# --- Prep list and explanation --------------------------------------------------------------
+left, right = st.columns([1, 1.4])
 with left:
     st.subheader("Tomorrow's prep list")
-    st.dataframe(pd.DataFrame(acts.items(), columns=["Item", "Amount"]), hide_index=True, use_container_width=True)
+    rows = [{"Item": r["item"], "Amount": r["text"]} for r in d["prep_list"]]
+    s = d["staff"]
+    rows += [{"Item": "Cooks on shift", "Amount": str(s["cooks"])},
+             {"Item": "Counter staff", "Amount": str(s["front"])}]
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption("Recipe amounts and staffing rates are assumptions in src/decide.py.")
+
 with right:
     st.subheader("Explain for the owner")
+    key = (p_snow, p_closed, mean_buses, price, cost)
+    if st.session_state.get("explained_for") != key:
+        st.session_state.pop("explanation", None)
     if st.button("Explain with Gemini", type="primary"):
-        with st.spinner("Asking Gemini..."):
-            text, source = explain(sim, decision)
-        st.session_state["explain"] = (text, source)
-    if "explain" in st.session_state:
-        text, source = st.session_state["explain"]
-        st.info(text)
-        st.caption(f"Written by {source}. The numbers come from the world model." if source != "template"
-                   else "No Gemini key found, so this is a fixed sentence. Add GEMINI_API_KEY to .env.")
+        with st.spinner("Asking Gemini..." if has_key() else "No key found..."):
+            st.session_state["explanation"] = explain(d, scenario, summary, metrics)
+            st.session_state["explained_for"] = key
+    if "explanation" in st.session_state:
+        e = st.session_state["explanation"]
+        st.info(e.text)
+        st.caption(e.source)
+    elif not has_key():
+        st.caption("No GEMINI_API_KEY in .env: the button will show a fixed sentence with the numbers.")
 
-# ---- how good is the model? ----
-st.subheader("Last 60 days: forecast one day ahead vs actual")
-bt_path = ROOT / "outputs" / "backtest.csv"
-if bt_path.exists():
-    bt = pd.read_csv(bt_path, parse_dates=["date"])
-    m = json.loads((ROOT / "outputs" / "metrics.json").read_text())
-    band = alt.Chart(bt).mark_area(opacity=0.18, color="#257de0").encode(x=alt.X("date:T", title=None),
-                                                                        y=alt.Y("p10:Q", title="Bowls", scale=alt.Scale(zero=False)), y2="p90:Q")
-    f = alt.Chart(bt).mark_line(color="#257de0").encode(x="date:T", y="p50:Q")
-    a = alt.Chart(bt).mark_line(color="#f47230", point=alt.OverlayMarkDef(color="#f47230")).encode(
-        x="date:T", y="bowls:Q", tooltip=[alt.Tooltip("date:T"), "bowls", alt.Tooltip("p50:Q", format=".0f")])
-    st.altair_chart(band + f + a, use_container_width=True)
-    st.caption(f"Blue: model forecast and its P10 to P90 range. Orange: actual. Average error {m['mae']} bowls "
-               f"(using last week's sales as the guess: {m['naive_last_week_mae']}).")
+    st.markdown("**If you knew the weather**")
+    st.dataframe(pd.DataFrame([{"Kind of day": k, "Share of futures": f"{v['share']:.0%}",
+                                "Best prep": v["best_prep_if_known"]}
+                               for k, v in d["if_you_knew_the_weather"].items()]),
+                 hide_index=True, width="stretch")
+
+# --- Last 60 days ---------------------------------------------------------------------------
+st.subheader("Last 60 days: forecast vs. actual")
+if val is None:
+    st.info("Run src/train.py to see the validation chart.")
+else:
+    band = alt.Chart(val).mark_area(opacity=0.3, color="#9ecae1").encode(
+        x=alt.X("date:T", title=None), y=alt.Y("q10:Q", title="Bowls", scale=alt.Scale(zero=False)), y2="q90:Q")
+    long = val.melt(id_vars=["date"], value_vars=["actual", "forecast", "baseline"], var_name="series",
+                    value_name="bowls")
+    long["series"] = long["series"].map({"actual": "Actual", "forecast": "Model forecast",
+                                         "baseline": "Same as last week"})
+    lines = alt.Chart(long).mark_line(point=alt.OverlayMarkDef(size=20)).encode(
+        x="date:T", y="bowls:Q",
+        color=alt.Color("series:N", title=None, legend=alt.Legend(orient="top"),
+                        scale=alt.Scale(domain=["Actual", "Model forecast", "Same as last week"],
+                                        range=["#222222", "#2171b5", "#bbbbbb"])),
+        strokeDash=alt.condition(alt.datum.series == "Same as last week", alt.value([4, 3]), alt.value([1, 0])),
+        tooltip=[alt.Tooltip("date:T"), "series:N", alt.Tooltip("bowls:Q", format=".0f")],
+    )
+    events = val[val.snow == 1].assign(kind=lambda x: x.road_closed.map({0: "Snow, road open", 1: "Snow, road closed"}))
+    marks = alt.Chart(events).mark_point(shape="triangle-down", size=90, filled=True).encode(
+        x="date:T", y="actual:Q",
+        color=alt.Color("kind:N", title=None, scale=alt.Scale(domain=KINDS[1:], range=[KIND_COLORS[k] for k in KINDS[1:]]),
+                        legend=alt.Legend(orient="top")),
+    )
+    st.altair_chart(alt.layer(band, lines, marks).resolve_scale(color="independent").properties(height=320),
+                    width="stretch")
+    if metrics:
+        st.caption(f"One day ahead, {metrics['val_start']} to {metrics['val_end']}: model average error "
+                   f"{metrics['val_mae']:.1f} bowls vs. {metrics['baseline_mae']:.1f} for last week's sales. "
+                   "Shaded: the model's 10–90% range.")

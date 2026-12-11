@@ -1,77 +1,142 @@
-"""Explain tomorrow's numbers for the shop owner, in plain words.
+"""Step 6, Use: explain tomorrow's plan in plain words with Gemini.
 
-Uses the Gemini API (free tier) when GEMINI_API_KEY is set in .env; otherwise a fixed sentence.
-The numbers always come from our model. Gemini only puts them into words.
-Free-tier note: Google may use what you send to improve its products. This data is synthetic;
-for a real shop's data, use a paid tier or a local model.
+Our numbers go to Gemini as plain sentences, each with its reason. Gemini is told only to put them
+into words: no new numbers, no new advice.
+
+The key is read from .env with python-dotenv (GEMINI_API_KEY) and is never printed or logged.
+Model: gemini-2.5-flash-lite with a 15-second timeout; if it is busy or times out, the next model is tried.
+Without a key (or if every model fails), a fixed sentence with the numbers is returned instead.
 """
+
+from __future__ import annotations
+
 import os
+from dataclasses import dataclass
+from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv()
-DEFAULT_MODEL = "gemini-2.5-flash-lite"           # fast and on the free tier
-FALLBACK_MODELS = ["gemini-2.5-flash", "gemini-3.5-flash-lite"]      # tried if the first one is busy
+ROOT = Path(__file__).resolve().parent.parent
+MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
+TIMEOUT_MS = 15_000
+
+INSTRUCTIONS = (
+    "You help the owner of a ramen shop in a New York State Thruway service area. "
+    "Below are facts from the shop's forecasting model, each with its reason. "
+    "Put them into a short, friendly explanation for the owner: one paragraph of 4 to 6 sentences, plain words, "
+    "no jargon, no headings, no bullet points. Lead with how many bowls to prepare. "
+    "Use ONLY these facts. Do not add, change, round or calculate any number. "
+    "Do not add advice, causes or warnings that are not in the facts."
+)
 
 
-def facts(sim, decision):
-    k = sim["by_kind"]
-    why = {"No snow": "a normal day", "Snow, road open": "fewer people drive in the snow",
-           "Snow, road closed": "stranded drivers stop to eat"}
-    lines = [
-        f"Tomorrow is {sim['date']}. Tonight's news gives a {sim['p_snow']:.0%} chance of snow.",
-        f"Most likely sales: about {sim['p50']} bowls. A slow day: {sim['p10']}. A busy day: {sim['p90']}.",
-        *(f"If {name.lower()} ({v['share']:.0%} chance): about {v['mean']} bowls, because {why[name]}."
-          for name, v in k.items()),
-        f"Recommended prep: {decision['prep']} bowls. Average profit ${decision['expected_profit']:,}; "
-        f"runs out on {decision['sold_out_chance']:.0%} of days like this.",
-        f"Preparing only the most likely number ({decision['if_prep_median']['prep']}) would earn "
-        f"${decision['if_prep_median']['expected_profit']:,} on average, because running out loses a $9 sale "
-        f"while a leftover bowl wastes only $3.",
-        f"Cooks on shift: {decision['actions']['Cooks on shift']}.",
+@dataclass
+class Explanation:
+    text: str
+    source: str  # the model used, or why the fixed sentence was used
+
+
+# --- Our numbers as plain sentences with reasons ---------------------------------------------
+def facts(d: dict, scenario: dict, fut_summary: dict, metrics: dict | None = None) -> list[str]:
+    """d: decide.decide() output; scenario: snow/closure/bus/news; fut_summary: simulate.summarize()."""
+    k = fut_summary["by_kind"]
+    p = fut_summary["percentiles"]
+    news = "said snow" if scenario.get("snow_news_tonight") else "did not say snow"
+    out = [
+        f"Prepare {d['best_prep']} bowls tomorrow. Reason: across 1,000 simulated tomorrows, this amount gives "
+        f"the highest average profit.",
+        f"The expected profit is ${d['expected_profit']:,.0f}. Reason: each bowl sells for ${d['price']:.0f} and "
+        f"costs ${d['cost']:.0f} to prepare, and leftovers are thrown away.",
+        f"The most likely sales are {p['p50']} bowls, and 9 in 10 futures fall between {p['p05']} and {p['p95']}. "
+        f"Reason: that is the spread of the 1,000 simulated tomorrows.",
+        f"The plan prepares more than the most likely sales. Reason: a customer turned away costs "
+        f"${d['price'] - d['cost']:.0f} of profit, while a leftover bowl costs only ${d['cost']:.0f}.",
+        f"The chance of snow tomorrow is {scenario['p_snow']:.0%}. Reason: tonight's news {news}, and this is the "
+        f"chance used for tomorrow.",
+        f"If it snows, the chance the Thruway closes is {scenario['p_closed']:.0%}. Reason: this is the chance used "
+        f"for a road closure on a snow day.",
+        f"About {scenario['mean_buses']:.1f} tour buses are expected. Reason: this is the average used for buses.",
     ]
-    return "\n".join(lines)
+    parts = []
+    for name, phrase in [("No snow", "with no snow"), ("Snow, road open", "with snow and the road open"),
+                         ("Snow, road closed", "with snow and the road closed")]:
+        if k.get(name, {}).get("futures"):
+            parts.append(f"{k[name]['mean_bowls']:.0f} bowls {phrase}")
+    if parts:
+        out.append("Average sales by kind of day: " + "; ".join(parts) + ". Reason: snow keeps people home, "
+                   "but a closed Thruway strands drivers at the service area.")
+    out.append(f"With {d['best_prep']} bowls, the chance of selling out is {d['p_sell_out']:.0%} and about "
+               f"{d['expected_leftover']:.0f} bowls are expected to be thrown away. Reason: that is the average "
+               f"over the 1,000 futures.")
+    if metrics:
+        out.append(f"The model's average error over the last {metrics['val_days']} days was "
+                   f"{metrics['val_mae']:.0f} bowls, against {metrics['baseline_mae']:.0f} bowls for simply using "
+                   f"last week's sales. Reason: it was checked one day ahead at a time on those days.")
+    return out
 
 
-def template(sim, decision):
-    return (f"Prepare {decision['prep']} bowls for {sim['date']}. Most likely sales are around {sim['p50']}, "
-            f"but if the snow closes the road, stranded drivers push it toward {sim['p90']}. "
-            f"Preparing {decision['prep']} instead of {decision['if_prep_median']['prep']} costs a few leftovers "
-            f"but earns more on average. Plan for {decision['actions']['Cooks on shift']} cooks.")
+def fixed_sentence(d: dict, fut_summary: dict) -> str:
+    p = fut_summary["percentiles"]
+    return (f"Prepare {d['best_prep']} bowls tomorrow: that gives the highest expected profit "
+            f"(${d['expected_profit']:,.0f}) across 1,000 simulated tomorrows, where the most likely sales are "
+            f"{p['p50']} bowls and the chance of selling out is {d['p_sell_out']:.0%}.")
 
 
-PROMPT = """You help the owner of a ramen shop at a highway rest stop. Explain tomorrow's plan in 3 short
-sentences a busy owner reads in 10 seconds. Say how many bowls to prepare, why it is more than the most likely
-number, and what to watch for. Write for a shop owner, not a statistician: no words like P10, P90, median,
-quantile or simulation. Use only these numbers; do not invent any.
-
-{facts}"""
-
-
-def explain(sim, decision):
-    """Returns (text, source). source is the model name, or 'template' when there is no key or the call fails."""
+# --- Gemini ----------------------------------------------------------------------------------
+def _api_key() -> str | None:
+    load_dotenv(ROOT / ".env")
     key = os.getenv("GEMINI_API_KEY", "").strip()
-    if not key:
-        return template(sim, decision), "template"
-    import time
+    return key or None
+
+
+def has_key() -> bool:
+    return _api_key() is not None
+
+
+def _is_busy(exc: Exception) -> bool:
+    """Busy, rate-limited, unavailable model or timeout: worth trying the next model."""
+    from google.genai import errors
+
+    if isinstance(exc, errors.ServerError):
+        return True
+    if isinstance(exc, errors.ClientError):
+        return getattr(exc, "code", None) in (404, 408, 429)
+    name = type(exc).__name__.lower()
+    return "timeout" in name or "connect" in name
+
+
+def ask_gemini(fact_list: list[str], models: list[str] = MODELS) -> Explanation:
+    key = _api_key()
+    if key is None:
+        raise RuntimeError("no GEMINI_API_KEY in .env")
+
     from google import genai
-    client = genai.Client(api_key=key, http_options=genai.types.HttpOptions(timeout=15_000))  # 15 s
-    chosen = os.getenv("GEMINI_MODEL", "").strip() or DEFAULT_MODEL
-    error = None
-    for model in [chosen] + [m for m in FALLBACK_MODELS if m != chosen]:   # free tier is sometimes busy
+    from google.genai import types
+
+    # v1beta: the plain v1 API rejects system instructions
+    client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS, api_version="v1beta"))
+    prompt = "Facts:\n" + "\n".join(f"- {f}" for f in fact_list)
+    config = types.GenerateContentConfig(system_instruction=INSTRUCTIONS, temperature=0.2, max_output_tokens=400)
+    tried = []
+    for model in models:
         try:
-            reply = client.models.generate_content(model=model, contents=PROMPT.format(facts=facts(sim, decision)))
-            return reply.text.strip(), model
-        except Exception as e:                   # busy, quota, retired model name: keep the app working
-            error = e
-            time.sleep(1)
-    return template(sim, decision) + f"\n\n(Gemini not used: {type(error).__name__})", "template"
+            resp = client.models.generate_content(model=model, contents=prompt, config=config)
+            text = (resp.text or "").strip()
+            if text:
+                return Explanation(text, f"Gemini ({model})")
+            tried.append(f"{model}: empty answer")
+        except Exception as exc:  # noqa: BLE001
+            tried.append(f"{model}: {type(exc).__name__}")
+            if not _is_busy(exc):
+                break
+    raise RuntimeError("; ".join(tried))
 
 
-if __name__ == "__main__":
-    import json
-    from pathlib import Path
-    out = Path(__file__).resolve().parents[1] / "outputs"
-    sim, dec = (json.loads((out / f).read_text()) for f in ("simulation.json", "decision.json"))
-    text, source = explain(sim, dec)
-    print(f"[{source}]\n{text}")
+def explain(d: dict, scenario: dict, fut_summary: dict, metrics: dict | None = None) -> Explanation:
+    """Gemini's words for our numbers, or the fixed sentence if there is no key or Gemini fails."""
+    if not has_key():
+        return Explanation(fixed_sentence(d, fut_summary), "Fixed sentence: no GEMINI_API_KEY found in .env")
+    try:
+        return ask_gemini(facts(d, scenario, fut_summary, metrics))
+    except Exception as exc:  # noqa: BLE001
+        return Explanation(fixed_sentence(d, fut_summary), f"Fixed sentence: Gemini unavailable ({exc})")
