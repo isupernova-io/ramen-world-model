@@ -1,6 +1,6 @@
-# Build a World Model with Claude: the guide
+# How to Build Your World Model with Claude Code: the guide
 
-This is the guide for the NovaPunk AI video **"Build a World Model with Claude"**. You play the owner of a ramen
+This is the guide for the NovaPunk AI video **"How to Build Your World Model with Claude Code"** (https://youtu.be/zCEQGKQ8AME). You play the owner of a ramen
 shop in a service area on the New York State Thruway near Buffalo, right in the lake-effect snow belt. You have
 six years of daily sales. With Claude Code in VS Code, you build a small
 world model that tells you how many bowls to prepare tomorrow, even when the evening news says snow.
